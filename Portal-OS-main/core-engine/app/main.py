@@ -1,8 +1,4 @@
-"""
-Portal-OS FastAPI Application
-
-Main application entry point with health check endpoints and middleware.
-"""
+"""Portal-OS FastAPI application with liveness and readiness endpoints."""
 
 import logging
 from contextlib import asynccontextmanager
@@ -14,14 +10,13 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.services.readiness import check_database, check_redis
 
-# Configure logging
 settings.configure_logging()
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifecycle management."""
+    """Manage application startup and shutdown logging."""
     logger.info("Portal-OS API starting up...")
     logger.info("Environment: %s", settings.api_env)
     logger.info("Database: %s:%s/%s", settings.db_host, settings.db_port, settings.db_name)
@@ -51,7 +46,7 @@ app.add_middleware(
 
 @app.get("/health", tags=["Health"])
 async def health() -> dict:
-    """Return basic application health information."""
+    """Return application liveness only; do not probe dependencies here."""
     return {
         "status": "ok",
         "environment": settings.api_env,
@@ -61,10 +56,28 @@ async def health() -> dict:
 
 @app.get("/ready", tags=["Health"])
 def ready() -> JSONResponse:
-    """Report readiness based on live database and Redis connectivity."""
+    """Return readiness only when PostgreSQL and Redis are reachable."""
     database = check_database()
     cache = check_redis()
-    is_ready = database["status"] == "healthy" and cache["status"] == "healthy"
+    failures = {
+        name: result.get("error", "dependency check failed")
+        for name, result in (("database", database), ("redis", cache))
+        if result.get("status") != "healthy"
+    }
+    is_ready = not failures
+
+    if failures:
+        # Structured fields make failures searchable by dependency and reason.
+        logger.error(
+            "Readiness check failed",
+            extra={
+                "event": "readiness_failure",
+                "failed_dependencies": list(failures),
+                "failure_reasons": failures,
+                "database_latency_ms": database.get("latency_ms"),
+                "redis_latency_ms": cache.get("latency_ms"),
+            },
+        )
 
     return JSONResponse(
         status_code=200 if is_ready else 503,
