@@ -1,5 +1,4 @@
 services:
-  # The same DB_* values configure PostgreSQL and the backend connection.
   postgres:
     image: postgres:15-alpine
     container_name: portal-os-postgres
@@ -23,6 +22,10 @@ services:
   redis:
     image: redis:7-alpine
     container_name: portal-os-redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     ports:
       - "${REDIS_PORT:?Set REDIS_PORT in .env}:6379"
     volumes:
@@ -52,6 +55,7 @@ services:
       REDIS_HOST: ${REDIS_HOST:?Set REDIS_HOST in .env}
       REDIS_PORT: ${REDIS_PORT:?Set REDIS_PORT in .env}
       REDIS_DB: ${REDIS_DB:?Set REDIS_DB in .env}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_EXPIRATION_HOURS: ${JWT_EXPIRATION_HOURS:-24}

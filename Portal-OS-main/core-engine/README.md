@@ -1,80 +1,39 @@
-# Portal-OS
+# Portal-OS backend
 
-Multi-layer enterprise platform with a FastAPI backend, React frontend, PostgreSQL, and Redis.
+FastAPI backend with PostgreSQL, Redis, and Alembic migrations.
 
-## Quick Start
+## Local development
 
-### Prerequisites
-- Docker and Docker Compose 2.0+
-- Python 3.10+ (for local backend development)
-- Node.js 18+ (for local frontend development)
-
-### Docker Compose development
-
-From the repository root, initialize the local environment and start services:
+From the repository root, create a local environment file and fill the blank development secret values with unique local-only values:
 
 ```bash
 cp .env.example .env
-# Edit .env and replace local-only sample secrets
 docker compose up --build
-```
-
-Run database migrations once PostgreSQL is healthy and before treating the backend as ready:
-
-```bash
 docker compose exec backend alembic upgrade head
 ```
 
-The `.env` file is ignored by Git. Never use example credentials in deployed environments. The backend checks PostgreSQL, Redis, and the Alembic schema version through `/ready`; it returns HTTP 503 until all checks pass. `/health` is a liveness-only endpoint.
+Do not commit `.env`. Required database and Redis credentials plus `JWT_SECRET` are validated at startup. `/health` is liveness-only; `/ready` checks database, Redis, and migration state.
 
-## Database migrations
+## Production secrets
 
-Alembic configuration and revisions live in `core-engine/alembic.ini` and `core-engine/alembic/`. The baseline revision is `0001_baseline`. It establishes Alembic's `alembic_version` tracking table; there are no application ORM tables in the current baseline. Future schema changes should be added as new, reviewed revisions.
+Production secret management and deployment procedure is documented in [SECRETS_MANAGEMENT.md](../docs/SECRETS_MANAGEMENT.md). Use `.env.production.example` only as a list of variable names; inject actual values from a secrets manager or deployment orchestrator. Never place secrets in images, source, Kubernetes ConfigMaps, CI logs, or frontend `VITE_*` variables. Production requires `DEBUG=false`, distinct high-entropy DB/Redis/JWT secrets, and a JWT secret of at least 32 characters. Missing required settings prevent startup.
 
-Useful commands (run from `Portal-OS-main`):
+The local Docker Compose stack is for development, not production. Perform a full-history secret scan before production release; known legacy credential literals were searched in current indexed source, but this does not establish that historical commits or forks are clean. Revoke and rotate credentials before attempting any history cleanup.
+
+## Migrations
+
+Migration configuration and revisions are in `core-engine/alembic.ini` and `core-engine/alembic/`. Apply and inspect migrations with:
 
 ```bash
-# Apply all pending migrations
 docker compose exec backend alembic upgrade head
-
-# Show current database revision
 docker compose exec backend alembic current
-
-# Show migration history
 docker compose exec backend alembic history
-
-# Generate a revision after adding ORM metadata
-docker compose exec backend alembic revision --autogenerate -m "describe schema change"
 ```
 
-### Rollback procedure
+Before rollback, pause writes, take and verify a backup, inspect the target revision, then use `alembic downgrade -1` or an approved revision. Check `/ready` and run smoke tests afterward. See [rollback guidance](README.md#rollback-procedure) and [secrets/deployment guidance](../docs/SECRETS_MANAGEMENT.md).
 
-1. Pause writes or put the service into maintenance mode. Take and verify a database backup before any production rollback.
-2. Inspect the target revision and confirm the migration's `downgrade()` is safe for the data involved.
-3. Roll back one revision, or specify an approved target revision:
-
-   ```bash
-   docker compose exec backend alembic downgrade -1
-   # Or: docker compose exec backend alembic downgrade <revision_id>
-   ```
-
-4. Confirm the result with `alembic current`, check `/ready`, and run smoke tests.
-5. If rollback loses or damages data, restore from the verified backup according to the deployment's recovery process. Downgrades are not a substitute for backups; destructive data migrations may not be reversible.
-
-The readiness check compares all recorded Alembic versions with the repository's migration heads. Deploy new revisions and apply them before rolling out application code that requires the new schema.
-
-## Running tests
+## Tests
 
 ```bash
 docker compose exec backend pytest
 ```
-
-Migration integration tests use a temporary SQLite database and exercise baseline upgrade and downgrade without needing a running PostgreSQL service.
-
-## Documentation
-
-- [Unified architecture specification](docs/MASTER.md)
-- [Phase 1: Foundation](docs/PHASE_1_PLANNING.md)
-- [Phase 2: Core platform](docs/PHASE_2_DEVELOPMENT.md)
-- [Phase 3: Advanced features](docs/PHASE_3_ADVANCED_FEATURES.md)
-- [Phase 4: Deployment and testing](docs/PHASE_4_DEPLOYMENT_TESTING.md)

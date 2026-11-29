@@ -1,49 +1,32 @@
-# Portal-OS: Multi-Layer Enterprise Platform
+# Portal-OS
 
 Portal-OS combines a FastAPI backend, PostgreSQL, Redis, and a React frontend.
 
 ## Local development
 
-From the repository root:
+From the repository root, copy the local template, set non-empty development-only values for `DB_PASSWORD`, `REDIS_PASSWORD`, and `JWT_SECRET`, then start Compose:
 
 ```bash
 cp .env.example .env
-# Replace local-only sample secrets in .env
+# Generate unique local values; do not commit .env
 docker compose up --build
-# Apply the baseline migration
-docker compose exec backend alembic upgrade head
 ```
 
-The API is available at `http://localhost:8000`; Swagger UI is at `/docs`. `/health` is a liveness check. `/ready` checks PostgreSQL connectivity, Redis functionality, and whether the database revision matches the current Alembic migration head. It returns HTTP 503 while any check is unhealthy, including when migrations have not yet been applied.
+The API is available at `http://localhost:8000`. `/health` is liveness-only; `/ready` checks PostgreSQL, Redis, and schema readiness.
+
+## Production secrets
+
+Production credentials must come from a runtime secrets manager or orchestrator injection, never from source control, images, or frontend `VITE_*` variables. The application fails startup if required secrets are absent; production startup additionally rejects debug mode, placeholder/short secrets, and reuse of the same secret across database, Redis, and JWT. See [production secrets and deployment guidance](docs/SECRETS_MANAGEMENT.md) and `.env.production.example` for variable names (the example intentionally contains no secret values).
+
+Before release, run a full-history secret scan. The current source audit found no matches for the known legacy development credential literals, but code search does not certify that historical commits, forks, or CI artifacts are clean. Rotate any suspected exposed credential immediately.
 
 ## Migrations and schema validation
 
-Migration configuration and revisions are in `core-engine/alembic.ini` and `core-engine/alembic/`. The initial baseline revision is `0001_baseline`; because the application currently has no ORM tables, this baseline establishes Alembic version tracking. Add subsequent revisions for application schema changes and deploy migrations before code that depends on them.
-
-Run commands from the repository root:
+Alembic configuration and revisions are in `core-engine/alembic.ini` and `core-engine/alembic/`. Apply migrations before deployment:
 
 ```bash
 docker compose exec backend alembic upgrade head
 docker compose exec backend alembic current
-docker compose exec backend alembic history
 ```
 
-### Rollback procedure
-
-Before rolling back a deployed database, pause writes, take and verify a backup, inspect the target revision, and confirm its downgrade is safe. Then run one of:
-
-```bash
-docker compose exec backend alembic downgrade -1
-# Or use an approved target revision:
-docker compose exec backend alembic downgrade <revision_id>
-```
-
-Afterward, verify the revision with `alembic current`, check `/ready`, and run smoke tests. Restore from the verified backup if data was lost or corrupted. A downgrade may not reverse destructive data changes, so do not treat it as a backup strategy.
-
-## Tests
-
-```bash
-docker compose exec backend pytest
-```
-
-The migration tests use SQLite temporary files and verify baseline version tracking and rollback.
+See the [backend README](core-engine/README.md) for rollback procedure and migration test details.

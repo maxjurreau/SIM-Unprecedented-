@@ -1,7 +1,8 @@
-# Local environment files and secrets
+# Local environment and secrets files (keep examples tracked)
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Python
 __pycache__/
