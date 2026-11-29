@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.services.readiness import check_database, check_redis
+from app.services.readiness import check_database, check_redis, check_schema_version
 
 settings.configure_logging()
 logger = logging.getLogger(__name__)
@@ -56,18 +56,19 @@ async def health() -> dict:
 
 @app.get("/ready", tags=["Health"])
 def ready() -> JSONResponse:
-    """Return readiness only when PostgreSQL and Redis are reachable."""
+    """Return readiness only when services and database schema are current."""
     database = check_database()
+    schema = check_schema_version()
     cache = check_redis()
+    checks = {"database": database, "schema": schema, "redis": cache}
     failures = {
         name: result.get("error", "dependency check failed")
-        for name, result in (("database", database), ("redis", cache))
+        for name, result in checks.items()
         if result.get("status") != "healthy"
     }
     is_ready = not failures
 
     if failures:
-        # Structured fields make failures searchable by dependency and reason.
         logger.error(
             "Readiness check failed",
             extra={
@@ -75,19 +76,14 @@ def ready() -> JSONResponse:
                 "failed_dependencies": list(failures),
                 "failure_reasons": failures,
                 "database_latency_ms": database.get("latency_ms"),
+                "schema_latency_ms": schema.get("latency_ms"),
                 "redis_latency_ms": cache.get("latency_ms"),
             },
         )
 
     return JSONResponse(
         status_code=200 if is_ready else 503,
-        content={
-            "ready": is_ready,
-            "checks": {
-                "database": database,
-                "redis": cache,
-            },
-        },
+        content={"ready": is_ready, "checks": checks},
     )
 
 
