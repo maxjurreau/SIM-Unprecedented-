@@ -1,7 +1,7 @@
 ---
 name: Phase 4 production checklist
 about: Track production readiness using the repository's main-only branch workflow
- title: "Phase 4 production readiness: "
+title: "Phase 4 production readiness: "
 labels: [production-readiness]
 assignees: []
 ---
@@ -57,7 +57,7 @@ _List every changed, added, or deleted repository-relative path. Do not use dire
 
 ## Exact tests and verification
 
-- [ ] Backend tests pass: `cd Portal-OS-main/core-engine && pytest`
+- [ ] Backend tests pass: `docker compose exec backend pytest` (from `Portal-OS-main/`, with the stack running).
 - [ ] Frontend tests pass: `cd Portal-OS-main/viewport && npm install && npm test -- --run`
 - [ ] Frontend production build passes: `cd Portal-OS-main/viewport && npm run build`
 - [ ] `git diff --check` passes.
