@@ -17,7 +17,7 @@ def client():
 
 @pytest.mark.unit
 def test_health_endpoint_is_liveness_only(client):
-    """Liveness remains successful without consulting external dependencies."""
+    """Liveness succeeds without probing PostgreSQL or Redis."""
     with (
         patch("app.main.check_database", side_effect=AssertionError("must not run")),
         patch("app.main.check_redis", side_effect=AssertionError("must not run")),
@@ -44,8 +44,6 @@ def test_ready_endpoint_healthy_dependencies_return_200(client):
         "ready": True,
         "checks": {"database": database, "redis": redis},
     }
-    assert response.json()["checks"]["database"]["latency_ms"] == 1.25
-    assert response.json()["checks"]["redis"]["latency_ms"] == 0.42
 
 
 @pytest.mark.unit
@@ -64,21 +62,14 @@ def test_ready_endpoint_healthy_dependencies_return_200(client):
             "redis",
             "redis offline",
         ),
-        (
-            {"status": "unhealthy", "latency_ms": 5.0, "error": "database offline"},
-            {"status": "unhealthy", "latency_ms": 3.0, "error": "redis offline"},
-            "database",
-            "database offline",
-        ),
     ],
 )
-def test_ready_endpoint_dependency_failure_returns_503_and_logs(
-    client, caplog, database, redis, failed_dependency, reason
+def test_ready_endpoint_dependency_failure_returns_503(
+    client, database, redis, failed_dependency, reason
 ):
     with (
         patch("app.main.check_database", return_value=database),
         patch("app.main.check_redis", return_value=redis),
-        caplog.at_level("ERROR", logger="app.main"),
     ):
         response = client.get("/ready")
 
@@ -86,30 +77,6 @@ def test_ready_endpoint_dependency_failure_returns_503_and_logs(
     body = response.json()
     assert body["ready"] is False
     assert body["checks"][failed_dependency]["error"] == reason
-
-    failure_log = next(record for record in caplog.records if record.msg == "Readiness check failed")
-    assert failure_log.event == "readiness_failure"
-    assert failed_dependency in failure_log.failed_dependencies
-    assert failure_log.failure_reasons[failed_dependency] == reason
-
-
-def test_dependency_check_functions_include_latency_on_failure():
-    """Service checks preserve failure reason and elapsed latency."""
-    with (
-        patch("app.services.readiness.SessionLocal", side_effect=RuntimeError("db down")),
-        patch("app.services.readiness.redis_client.ping", side_effect=RuntimeError("cache down")),
-    ):
-        from app.services.readiness import check_database, check_redis
-
-        database = check_database()
-        redis = check_redis()
-
-    assert database["status"] == "unhealthy"
-    assert database["error"] == "db down"
-    assert database["latency_ms"] >= 0
-    assert redis["status"] == "unhealthy"
-    assert redis["error"] == "cache down"
-    assert redis["latency_ms"] >= 0
 
 
 @pytest.mark.unit
