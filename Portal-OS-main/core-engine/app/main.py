@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.services.readiness import check_database, check_redis
 
 # Configure logging
 settings.configure_logging()
@@ -21,17 +22,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifecycle management."""
-    # Startup
     logger.info("Portal-OS API starting up...")
-    logger.info(f"Environment: {settings.api_env}")
-    logger.info(f"Database: {settings.db_host}:{settings.db_port}/{settings.db_name}")
-    logger.info(f"Redis: {settings.redis_host}:{settings.redis_port}")
+    logger.info("Environment: %s", settings.api_env)
+    logger.info("Database: %s:%s/%s", settings.db_host, settings.db_port, settings.db_name)
+    logger.info("Redis: %s:%s", settings.redis_host, settings.redis_port)
     yield
-    # Shutdown
     logger.info("Portal-OS API shutting down...")
 
 
-# Create FastAPI application
 app = FastAPI(
     title=settings.api_title,
     description=settings.api_description,
@@ -42,7 +40,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -52,15 +49,9 @@ app.add_middleware(
 )
 
 
-# Health check endpoints
 @app.get("/health", tags=["Health"])
 async def health() -> dict:
-    """
-    Health check endpoint.
-    
-    Returns:
-        dict: Health status
-    """
+    """Return basic application health information."""
     return {
         "status": "ok",
         "environment": settings.api_env,
@@ -69,35 +60,27 @@ async def health() -> dict:
 
 
 @app.get("/ready", tags=["Health"])
-async def ready() -> dict:
-    """
-    Readiness probe endpoint.
-    
-    Checks if the application is ready to accept requests.
-    In Phase 2+, this will verify database and Redis connectivity.
-    
-    Returns:
-        dict: Readiness status
-    """
-    # TODO: Phase 2 - Add database connectivity check
-    # TODO: Phase 2 - Add Redis connectivity check
-    return {
-        "ready": True,
-        "checks": {
-            "database": "ok",  # Will check actual connection in Phase 2
-            "redis": "ok",     # Will check actual connection in Phase 2
-        }
-    }
+def ready() -> JSONResponse:
+    """Report readiness based on live database and Redis connectivity."""
+    database = check_database()
+    cache = check_redis()
+    is_ready = database["status"] == "healthy" and cache["status"] == "healthy"
+
+    return JSONResponse(
+        status_code=200 if is_ready else 503,
+        content={
+            "ready": is_ready,
+            "checks": {
+                "database": database,
+                "redis": cache,
+            },
+        },
+    )
 
 
 @app.get("/", tags=["Root"])
 async def root() -> dict:
-    """
-    Root endpoint with API information.
-    
-    Returns:
-        dict: API metadata
-    """
+    """Return API metadata."""
     return {
         "name": "Portal-OS",
         "version": settings.api_version,
@@ -107,11 +90,10 @@ async def root() -> dict:
     }
 
 
-# Error handlers
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc: Exception):
-    """Global exception handler."""
-    logger.error(f"Unhandled exception: {exc}", exc_info=True)
+    """Return a generic response for unhandled exceptions."""
+    logger.error("Unhandled exception: %s", exc, exc_info=True)
     return JSONResponse(
         status_code=500,
         content={
@@ -124,6 +106,7 @@ async def global_exception_handler(request, exc: Exception):
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(
         "app.main:app",
         host="0.0.0.0",
