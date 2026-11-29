@@ -19,24 +19,27 @@ def migration_config(tmp_path: Path) -> Config:
 
 
 @pytest.mark.integration
-def test_baseline_upgrade_records_revision(migration_config: Config):
+def test_head_upgrade_creates_identity_and_audit_tables(migration_config: Config):
     command.upgrade(migration_config, "head")
 
     engine = create_engine(migration_config.get_main_option("sqlalchemy.url"))
     try:
         inspector = inspect(engine)
         assert "alembic_version" in inspector.get_table_names()
+        assert {"users", "auth_sessions", "audit_logs"}.issubset(
+            inspector.get_table_names()
+        )
         with engine.connect() as connection:
             version = connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-        assert version == "0001_baseline"
+        assert version == "0003_identity"
     finally:
         engine.dispose()
 
 
 @pytest.mark.integration
-def test_baseline_downgrade_removes_version_tracking(migration_config: Config):
+def test_downgrade_to_base_removes_application_tables(migration_config: Config):
     command.upgrade(migration_config, "head")
     command.downgrade(migration_config, "base")
 

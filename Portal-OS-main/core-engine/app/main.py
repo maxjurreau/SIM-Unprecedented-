@@ -7,8 +7,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
 from app.config import settings
 from app.middleware.audit import AuditMiddleware
+from app.services.readiness import check_database, check_redis, check_schema_version
 
 settings.configure_logging()
 logger = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(auth_router)
 app.add_middleware(AuditMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -53,6 +56,21 @@ async def health() -> dict:
         "environment": settings.api_env,
         "version": settings.api_version,
     }
+
+
+@app.get("/ready", tags=["Health"])
+async def ready() -> JSONResponse:
+    """Check database, schema migration, and Redis readiness."""
+    checks = {
+        "database": check_database(),
+        "schema": check_schema_version(),
+        "redis": check_redis(),
+    }
+    is_ready = all(result["status"] == "healthy" for result in checks.values())
+    return JSONResponse(
+        status_code=200 if is_ready else 503,
+        content={"ready": is_ready, "checks": checks},
+    )
 
 
 @app.get("/", tags=["Root"])
