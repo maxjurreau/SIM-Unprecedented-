@@ -1,4 +1,4 @@
-"""Portal-OS FastAPI application with liveness and readiness endpoints."""
+"""Portal-OS FastAPI application with audit middleware."""
 
 import logging
 from contextlib import asynccontextmanager
@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.services.readiness import check_database, check_redis, check_schema_version
+from app.middleware.audit import AuditMiddleware
 
 settings.configure_logging()
 logger = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(AuditMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -46,45 +47,12 @@ app.add_middleware(
 
 @app.get("/health", tags=["Health"])
 async def health() -> dict:
-    """Return application liveness only; do not probe dependencies here."""
+    """Return application liveness only."""
     return {
         "status": "ok",
         "environment": settings.api_env,
         "version": settings.api_version,
     }
-
-
-@app.get("/ready", tags=["Health"])
-def ready() -> JSONResponse:
-    """Return readiness only when services and database schema are current."""
-    database = check_database()
-    schema = check_schema_version()
-    cache = check_redis()
-    checks = {"database": database, "schema": schema, "redis": cache}
-    failures = {
-        name: result.get("error", "dependency check failed")
-        for name, result in checks.items()
-        if result.get("status") != "healthy"
-    }
-    is_ready = not failures
-
-    if failures:
-        logger.error(
-            "Readiness check failed",
-            extra={
-                "event": "readiness_failure",
-                "failed_dependencies": list(failures),
-                "failure_reasons": failures,
-                "database_latency_ms": database.get("latency_ms"),
-                "schema_latency_ms": schema.get("latency_ms"),
-                "redis_latency_ms": cache.get("latency_ms"),
-            },
-        )
-
-    return JSONResponse(
-        status_code=200 if is_ready else 503,
-        content={"ready": is_ready, "checks": checks},
-    )
 
 
 @app.get("/", tags=["Root"])
